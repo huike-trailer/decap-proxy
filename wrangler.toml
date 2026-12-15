@@ -23,7 +23,7 @@ name = "decap-proxy"
 # optional: this worker template uses Web Crypto API natively and doesn't require
 # nodejs_compat you can add this flag if you need Node.js polyfills,
 # but please be aware that those polyfills may have vulnerabilities
-# compatibility_flags = ["nodejs_compat"]
+compatibility_flags = ["nodejs_compat"]
 
 # Variable bindings. These are arbitrary, plaintext strings (similar to environment variables)
 # Docs:
@@ -31,7 +31,7 @@ name = "decap-proxy"
 # Note: Use secrets to store sensitive data.
 # - https://developers.cloudflare.com/workers/configuration/secrets/
 [vars]
-GITHUB_REPO_PRIVATE = "0"             # Should be set to "1", if your website repo is private
+GITHUB_REPO_PRIVATE = "1"
 
 # Bind the Workers AI model catalog. Run machine learning models, powered by serverless GPUs, on Cloudflare’s global network
 # Docs: https://developers.cloudflare.com/workers/wrangler/configuration/#workers-ai
