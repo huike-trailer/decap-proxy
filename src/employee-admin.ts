@@ -94,13 +94,12 @@ export async function handleEmployeeAdmin(request: Request, env: AdminEnv, pathn
 
   const now = Math.floor(Date.now() / 1000);
   if (action === 'disable') {
-    if (target.role === 'admin') {
-      const count = await env.CMS_DB.prepare(
-        'SELECT COUNT(*) AS count FROM cms_users WHERE role = \'admin\' AND is_active = 1',
-      ).first<{ count: number }>();
-      if ((count?.count || 0) <= 1) return json({ error: 'The final active administrator cannot be disabled' }, 409);
+    const disabled = await env.CMS_DB.prepare(
+      "UPDATE cms_users SET is_active = 0, updated_at = ? WHERE id = ? AND (role != 'admin' OR (SELECT COUNT(*) FROM cms_users WHERE role = 'admin' AND is_active = 1) > 1)",
+    ).bind(now, targetId).run() as { meta?: { changes?: number } };
+    if (disabled?.meta?.changes !== 1) {
+      return json({ error: 'The final active administrator cannot be disabled' }, 409);
     }
-    await env.CMS_DB.prepare('UPDATE cms_users SET is_active = 0, updated_at = ? WHERE id = ?').bind(now, targetId).run();
     await env.CMS_DB.prepare('UPDATE cms_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').bind(now, targetId).run();
     await env.CMS_DB.prepare('UPDATE cms_access_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').bind(now, targetId).run();
     await audit(env.CMS_DB, actor.id, 'employee.disabled', targetId, { username: target.username });
