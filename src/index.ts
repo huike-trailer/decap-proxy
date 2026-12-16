@@ -1,5 +1,6 @@
 import { OAuthClient } from './oauth';
 import { handleEmployeeAuth } from './employee-auth';
+import { handleGatewayToken } from './gateway-auth';
 
 interface Env {
   GITHUB_OAUTH_ID: string;
@@ -270,6 +271,23 @@ const handleEmployeeAuthRequest = async (request: Request, env: Env, pathname: s
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === '/oauth/token') {
+      const origin = request.headers.get('Origin') || '';
+      if (!CMS_ORIGINS.has(origin)) return new Response('Origin not allowed', { status: 403, headers: { 'Cache-Control': 'no-store' } });
+      const headers = new Headers({
+        'Access-Control-Allow-Origin': origin,
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, X-Requested-With',
+        'Access-Control-Max-Age': '600',
+        'Vary': 'Origin',
+        'Cache-Control': 'no-store',
+      });
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+      const response = await handleGatewayToken(request, env.CMS_DB);
+      const responseHeaders = new Headers(response.headers);
+      headers.forEach((value, key) => responseHeaders.set(key, value));
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers: responseHeaders });
+    }
     if (url.pathname.startsWith('/employee-auth/')) {
       return handleEmployeeAuthRequest(request, env, url.pathname);
     }
