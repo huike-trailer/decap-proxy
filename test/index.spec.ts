@@ -1,5 +1,10 @@
 import { SELF } from 'cloudflare:test';
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import worker from '../src/index';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('GET /', () => {
   it('returns the proxy greeting', async () => {
@@ -34,6 +39,25 @@ describe('GET /auth', () => {
     expect(response.status).toBe(500);
     expect(await response.text()).toBe('OAuth credentials are not configured');
   });
+
+  it('builds a valid GitHub authorization URL with the configured client ID', async () => {
+    const env = {
+      GITHUB_OAUTH_ID: 'test-client-id',
+      GITHUB_OAUTH_SECRET: 'test-client-secret',
+      GITHUB_REPO_PRIVATE: '1',
+    };
+    const response = await worker.fetch(
+      new Request('https://example.com/auth?provider=github'),
+      env,
+    );
+    expect(response.status).toBe(302);
+    const location = new URL(response.headers.get('Location') || '');
+    expect(location.hostname).toBe('github.com');
+    expect(location.searchParams.get('client_id')).toBe('test-client-id');
+    expect(location.searchParams.get('redirect_uri')).toBe('https://example.com/callback');
+    expect(location.searchParams.get('scope')).toBe('repo,user');
+    expect(location.searchParams.get('state')).toMatch(/^[a-f0-9]{32}$/);
+  });
 });
 
 describe('GET /callback', () => {
@@ -47,5 +71,28 @@ describe('GET /callback', () => {
     const response = await SELF.fetch('https://example.com/callback?code=test-code&state=not-matched');
     expect(response.status).toBe(400);
     expect(await response.text()).toContain('OAuth state validation failed');
+  });
+
+  it('exchanges a valid code and sends the token through the Decap popup handshake', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ access_token: 'test-access-token' }),
+      { headers: { 'Content-Type': 'application/json' } },
+    )));
+    const env = {
+      GITHUB_OAUTH_ID: 'test-client-id',
+      GITHUB_OAUTH_SECRET: 'test-client-secret',
+      GITHUB_REPO_PRIVATE: '1',
+    };
+    const response = await worker.fetch(
+      new Request('https://example.com/callback?code=test-code&state=state123', {
+        headers: { Cookie: 'oauth_state=state123' },
+      }),
+      env,
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('authorizing:github');
+    expect(html).toContain('authorization:github:success');
+    expect(html).toContain('test-access-token');
   });
 });
