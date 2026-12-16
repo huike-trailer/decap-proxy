@@ -190,9 +190,13 @@ export async function handleEmployeeAuth(request: Request, env: EmployeeEnv, pat
     if (token) {
       try {
         const tokenHash = await hashSessionToken(token);
+        const revokedAt = Math.floor(Date.now() / 1000);
+        await env.CMS_DB.prepare(
+          'UPDATE cms_access_tokens SET revoked_at = ? WHERE user_id = (SELECT user_id FROM cms_sessions WHERE token_hash = ?) AND revoked_at IS NULL',
+        ).bind(revokedAt, tokenHash).run();
         await env.CMS_DB.prepare(
           'UPDATE cms_sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL',
-        ).bind(Math.floor(Date.now() / 1000), tokenHash).run();
+        ).bind(revokedAt, tokenHash).run();
       } catch {
         // Always clear the browser cookie, even when a malformed token is supplied.
       }
