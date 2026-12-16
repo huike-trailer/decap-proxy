@@ -1,4 +1,5 @@
 import { verifyPassword } from './password';
+import { handleEmployeeAdmin } from './employee-admin';
 import { clearSessionCookie, createSessionToken, hashSessionToken, sessionCookie, SESSION_TTL_SECONDS } from './session';
 
 interface D1Statement {
@@ -100,6 +101,9 @@ async function consumeLoginAttempt(db: D1Database, identityHash: string, now: nu
 
 export async function handleEmployeeAuth(request: Request, env: EmployeeEnv, pathname: string): Promise<Response> {
   if (!env.CMS_DB) return unavailable();
+  if (pathname === '/employee-auth/users' || pathname.startsWith('/employee-auth/users/')) {
+    return handleEmployeeAdmin(request, env as never, pathname);
+  }
 
   if (pathname === '/employee-auth/login' && request.method === 'POST') {
     if (!hasTrustedOrigin(request)) return json({ error: 'Origin not allowed' }, 403);
