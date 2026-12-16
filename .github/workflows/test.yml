@@ -31,3 +31,6 @@ jobs:
 
       - name: Run tests
         run: yarn test --run
+
+      - name: Verify Cloudflare Worker production bundle
+        run: npx wrangler deploy --dry-run
