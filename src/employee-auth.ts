@@ -124,10 +124,15 @@ export async function handleEmployeeAuth(request: Request, env: EmployeeEnv, pat
     const now = Math.floor(Date.now() / 1000);
     const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
     const identityHash = await hashThrottleIdentity(username, clientIp);
-    const throttle = await consumeLoginAttempt(env.CMS_DB, identityHash, now);
-    if (throttle.blocked_until && throttle.blocked_until > now) {
+    const ipHash = await hashThrottleIdentity('ip-wide', clientIp);
+    const [accountThrottle, ipThrottle] = await Promise.all([
+      consumeLoginAttempt(env.CMS_DB, identityHash, now),
+      consumeLoginAttempt(env.CMS_DB, ipHash, now, 30),
+    ]);
+    const blockedUntil = Math.max(accountThrottle.blocked_until || 0, ipThrottle.blocked_until || 0);
+    if (blockedUntil > now) {
       return json({ error: 'Too many login attempts. Try again later.' }, 429, {
-        'Retry-After': String(throttle.blocked_until - now),
+        'Retry-After': String(blockedUntil - now),
       });
     }
 
@@ -145,8 +150,8 @@ export async function handleEmployeeAuth(request: Request, env: EmployeeEnv, pat
     }
 
     await env.CMS_DB.prepare(
-      'DELETE FROM cms_login_attempts WHERE identity_hash = ?',
-    ).bind(identityHash).run();
+      'DELETE FROM cms_login_attempts WHERE identity_hash IN (?, ?)',
+    ).bind(identityHash, ipHash).run();
 
     const token = createSessionToken();
     const tokenHash = await hashSessionToken(token);
