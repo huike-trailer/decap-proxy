@@ -1,46 +1,51 @@
-// test/index.spec.ts
 import { SELF } from 'cloudflare:test';
-import { describe, it, expect, vi, afterEach } from 'vitest';
-
-afterEach(() => {
-	vi.unstubAllGlobals();
-});
+import { describe, it, expect } from 'vitest';
 
 describe('GET /', () => {
-	it('responds with no-op (Hello)', async () => {
-		const response = await SELF.fetch('https://example.com');
-		expect(await response.text()).toMatchInlineSnapshot(`"Hello 👋"`);
-	});
+  it('returns the proxy greeting', async () => {
+    const response = await SELF.fetch('https://example.com/');
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('Hello 👋');
+  });
+});
+
+describe('GET /health', () => {
+  it('reports the deployed diagnostic version without exposing secrets', async () => {
+    const response = await SELF.fetch('https://example.com/health');
+    expect(response.status).toBe(200);
+    const health = await response.json() as Record<string, unknown>;
+    expect(health.status).toBe('ok');
+    expect(health.version).toBe('2026-12-16-oauth-env-diagnostic');
+    expect(health).toHaveProperty('github_oauth_id_configured');
+    expect(health).toHaveProperty('github_oauth_secret_configured');
+    expect(JSON.stringify(health)).not.toContain('secret-value');
+  });
 });
 
 describe('GET /auth', () => {
-	it('responds with redirected location', async () => {
-		const response = await SELF.fetch('https://example.com/auth?provider=github');
-		expect(response.status).toBe(200);
-		expect(response.url).toEqual(
-			expect.stringContaining(
-				'https://github.com/login/oauth/authorize?response_type=code&client_id=undefined&redirect_uri=https://example.com/callback?provider=github&scope=public_repo,user&state='
-			)
-		);
-	});
+  it('rejects unsupported providers', async () => {
+    const response = await SELF.fetch('https://example.com/auth?provider=not-github');
+    expect(response.status).toBe(400);
+    expect(await response.text()).toBe('Invalid provider');
+  });
+
+  it('fails safely when OAuth credentials are not configured', async () => {
+    const response = await SELF.fetch('https://example.com/auth?provider=github');
+    expect(response.status).toBe(500);
+    expect(await response.text()).toBe('OAuth credentials are not configured');
+  });
 });
 
 describe('GET /callback', () => {
-	it('responds with html page w/ JS messaging script', async () => {
-		vi.stubGlobal(
-			'fetch',
-			vi.fn(async () =>
-				new Response(JSON.stringify({ access_token: 'some-access-token' }), {
-					headers: { 'Content-Type': 'application/json' },
-				})
-			)
-		);
+  it('rejects callbacks without an authorization code', async () => {
+    const response = await SELF.fetch('https://example.com/callback');
+    expect(response.status).toBe(400);
+    expect(await response.text()).toBe('Missing authorization code');
+  });
 
-		const response = await SELF.fetch(
-			'https://example.com/callback?provider=github&code=some-authorization-code'
-		);
-		expect(response.status).toBe(200);
-		const responseBody = await response.text();
-		expect(responseBody).toEqual(expect.stringContaining('window.opener.postMessage("authorizing:github", "*");'));
-	});
+  it('rejects callbacks with a missing or mismatched state cookie', async () => {
+    const response = await SELF.fetch('https://example.com/callback?code=test-code&state=not-matched');
+    expect(response.status).toBe(400);
+    expect(await response.text()).toContain('OAuth state validation failed');
+  });
 });
