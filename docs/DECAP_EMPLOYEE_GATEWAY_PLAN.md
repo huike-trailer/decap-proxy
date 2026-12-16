@@ -38,7 +38,7 @@ The gateway should translate an employee bearer token into a server-side GitHub 
 
 ## Implemented Git Gateway components (development branch)\n\n- `GET /oauth/authorize`: employee sign-in screen; validates the fixed CMS client, exact admin callback URL, state, and S256 challenge before issuing a short-lived single-use code.\n- `POST /oauth/token`: binds code to client and redirect URI, verifies PKCE, rejects expired/replayed codes and inactive employees, and returns a 15-minute opaque access token.\n- `GET /git/settings`: validates the employee bearer token and returns `github_enabled: true` plus the employee role.\n- `/git/github/...`: validates the employee token on every request, returns a synthetic read-only `/user` identity, and proxies repository API calls only for `huike-trailer/huiketrailer-website`. It obtains GitHub App installation tokens server-side; no upstream token is exposed to the browser.\n- Repository administration, security, workflow, secrets, collaborators, and other sensitive API areas are blocked. Pagination Link headers are rewritten to the gateway path.\n- GitHub App credentials are runtime secrets, not repository variables.\n\n## Employee management
 
-Admin-only endpoints/UI are required to create employees, reset passwords, deactivate accounts, and revoke all sessions. Every mutation must check an active administrator session, validate CSRF/Origin, write an audit event, and prevent the final active administrator from being disabled. Employee accounts should not be able to self-promote.
+Admin-only employee API endpoints are now implemented for listing employees, creating editor accounts, enabling/disabling accounts, and resetting passwords. Each mutation requires an active administrator session, checks exact Origin, revokes sessions/access tokens on disable/reset, and writes an audit event. Final-active-admin protection is enforced in the update statement. The visual employee management UI remains outstanding. Employee accounts cannot self-promote.
 
 ## Security requirements
 
@@ -47,7 +47,7 @@ Admin-only endpoints/UI are required to create employees, reset passwords, deact
 - Validate exact allowed redirect URIs; do not allow open redirects.
 - Validate Origin and use credentialed CORS only for the exact production site origins.
 - Protect state-changing routes from CSRF; do not rely on CORS as the only CSRF defense.
-- Apply both per-account and per-IP throttles, including an IP-wide ceiling.
+- Apply both per-account and per-IP throttles, including an IP-wide ceiling. The development branch now applies username+IP throttling and a separate IP-wide threshold.
 - Restrict upstream GitHub calls to the one configured repository and an explicit method/path allowlist; defend against path traversal and URL injection.
 - Do not log passwords, authorization codes, access tokens, cookies, or upstream credentials.
 - Keep secrets in Worker secrets, never in repository files or browser JavaScript.
@@ -63,3 +63,14 @@ Admin-only endpoints/UI are required to create employees, reset passwords, deact
 ## Current status
 
 This plan is not implementation. The employee-auth PR remains a draft implementation. Do not merge it as a production CMS backend or switch the live CMS configuration until all acceptance criteria pass. Remaining work includes employee management UI/API, stronger IP-wide abuse limits, full browser E2E against the pinned Decap version, real D1 integration, GitHub App installation setup, and upload/edit/publish validation.
+
+
+## Employee administration API implementation
+
+The development branch exposes:
+- `GET /employee-auth/users`: list non-sensitive employee account metadata.
+- `POST /employee-auth/users`: create editor accounts (12-character minimum password).
+- `POST /employee-auth/users/{uuid}/disable`: disable an account and revoke sessions/access tokens.
+- `POST /employee-auth/users/{uuid}/enable`: re-enable an account.
+- `POST /employee-auth/users/{uuid}/reset-password`: reset password and revoke existing sessions/tokens.
+- All endpoints require an active admin session and exact site Origin. Mutations are written to `cms_audit_log`; final-admin deactivation is prevented atomically.
