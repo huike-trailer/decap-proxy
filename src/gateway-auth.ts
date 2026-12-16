@@ -204,6 +204,14 @@ function escapeHtml(value: string): string {
 function authorizationPage(params: {
   clientId: string; redirectUri: string; state: string; challenge: string;
 }): Response {
+  const actionQuery = new URLSearchParams({
+    client_id: params.clientId,
+    redirect_uri: params.redirectUri,
+    response_type: 'code',
+    state: params.state,
+    code_challenge: params.challenge,
+    code_challenge_method: 'S256',
+  }).toString();
   const hidden = Object.entries({
     client_id: params.clientId,
     redirect_uri: params.redirectUri,
@@ -217,7 +225,7 @@ function authorizationPage(params: {
 <title>HUIKE TRAILER 员工登录</title>
 <style>body{font-family:Arial,sans-serif;background:#f4f6f8;display:grid;place-items:center;min-height:100vh;margin:0}.panel{background:white;padding:32px;border-radius:12px;width:min(360px,calc(100% - 48px));box-shadow:0 8px 32px #10203018}h1{font-size:22px;margin:0 0 8px}p{color:#596579;font-size:14px}label{display:block;font-size:14px;margin:18px 0 6px}input:not([type=hidden]){box-sizing:border-box;width:100%;padding:12px;border:1px solid #ccd3dc;border-radius:6px}button{width:100%;margin-top:22px;padding:12px;background:#183b63;color:white;border:0;border-radius:6px;font-size:15px;cursor:pointer}.error{color:#b42318;min-height:20px}</style></head>
 <body><main class="panel"><h1>HUIKE TRAILER</h1><p>员工登录后即可进入内容管理系统。</p>
-<form method="post" action="/oauth/authorize">${hidden}
+<form method="post" action="/oauth/authorize?${actionQuery}">${hidden}
 <label for="username">员工账号</label><input id="username" name="username" autocomplete="username" required maxlength="64">
 <label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
 <button type="submit">登录并继续</button></form><p class="error" id="error" role="alert"></p></main></body></html>`, {
