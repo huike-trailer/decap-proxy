@@ -242,7 +242,11 @@ export async function handleGatewayGitHubApi(
     if (value) upstreamHeaders.set(name, value);
   }
   const init: RequestInit = { method: request.method, headers: upstreamHeaders, redirect: 'manual' };
-  if (!['GET', 'HEAD'].includes(request.method)) init.body = await request.arrayBuffer();
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    const body = await request.arrayBuffer();
+    if (body.byteLength > MAX_BODY_BYTES) return new Response('Request body too large', { status: 413, headers: cors });
+    init.body = body;
+  }
 
   let upstream: Response;
   try {
