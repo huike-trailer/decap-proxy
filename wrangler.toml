@@ -120,3 +120,5 @@ GITHUB_REPO_PRIVATE = "1"
 # [[vectorize]]
 # binding = "MY_INDEX"
 # index_name = "my-index"
+
+# Trigger production deployment after Cloudflare API token setup.
