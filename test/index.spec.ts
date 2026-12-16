@@ -144,7 +144,7 @@ describe('employee authentication routes', () => {
       { CMS_DB: {} as never },
     );
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'Origin not allowed' });
+    expect(await response.text()).toBe('Origin not allowed');
   });
 
   it('rejects non-JSON login requests', async () => {
