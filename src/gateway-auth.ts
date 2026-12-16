@@ -275,7 +275,7 @@ export async function handleGatewayAuthorize(request: Request, db?: GatewayDb): 
 
   const loginRequest = new Request(`${AUTH_ORIGIN}/employee-auth/login`, {
     method: 'POST',
-    headers: { Origin: 'https://huiketrailer.com', 'Content-Type': 'application/json' },
+    headers: { Origin: 'https://huiketrailer.com', 'Content-Type': 'application/json', ...(request.headers.get('CF-Connecting-IP') ? { 'CF-Connecting-IP': request.headers.get('CF-Connecting-IP')! } : {}) },
     body: JSON.stringify({ username, password }),
   });
   const login = await handleEmployeeAuth(loginRequest, { CMS_DB: db } as never, '/employee-auth/login');
