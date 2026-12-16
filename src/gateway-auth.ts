@@ -22,7 +22,7 @@ interface AuthorizationCodeRow {
   expires_at: number;
   consumed_at: number | null;
 }
-interface AccessTokenRow { user_id: string; username: string; role: 'admin' | 'editor'; }
+interface AccessTokenRow { id: string; username: string; role: 'admin' | 'editor'; }
 
 const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 const ALLOWED_CMS_ORIGINS = new Set(['https://huiketrailer.com', 'https://www.huiketrailer.com']);
