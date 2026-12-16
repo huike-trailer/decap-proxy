@@ -1,3 +1,4 @@
+import { handleEmployeeAuth } from './employee-auth';
 import { hashAuthorizationCode, isValidPkceChallenge, isValidPkceVerifier, verifyPkceChallenge, createAuthorizationCode } from './pkce';
 
 interface GatewayDbStatement {
@@ -185,4 +186,113 @@ export async function issueGatewayAuthorizationCode(
     'INSERT INTO cms_oauth_codes (code_hash, user_id, client_id, redirect_uri, code_challenge, code_challenge_method, created_at, expires_at, consumed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)',
   ).bind(codeHash, userId, clientId, redirectUri, challenge, 'S256', now, now + 300).run();
   return code;
+}
+
+
+const ALLOWED_REDIRECT_URIS = new Set([
+  'https://huiketrailer.com/admin/',
+  'https://www.huiketrailer.com/admin/',
+]);
+const AUTH_ORIGIN = 'https://auth.huiketrailer.com';
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[character] || character);
+}
+
+function authorizationPage(params: {
+  clientId: string; redirectUri: string; state: string; challenge: string;
+}): Response {
+  const hidden = Object.entries({
+    client_id: params.clientId,
+    redirect_uri: params.redirectUri,
+    response_type: 'code',
+    state: params.state,
+    code_challenge: params.challenge,
+    code_challenge_method: 'S256',
+  }).map(([key, value]) => `<input type="hidden" name="${key}" value="${escapeHtml(value)}">`).join('\n');
+  return new Response(`<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HUIKE TRAILER 员工登录</title>
+<style>body{font-family:Arial,sans-serif;background:#f4f6f8;display:grid;place-items:center;min-height:100vh;margin:0}.panel{background:white;padding:32px;border-radius:12px;width:min(360px,calc(100% - 48px));box-shadow:0 8px 32px #10203018}h1{font-size:22px;margin:0 0 8px}p{color:#596579;font-size:14px}label{display:block;font-size:14px;margin:18px 0 6px}input:not([type=hidden]){box-sizing:border-box;width:100%;padding:12px;border:1px solid #ccd3dc;border-radius:6px}button{width:100%;margin-top:22px;padding:12px;background:#183b63;color:white;border:0;border-radius:6px;font-size:15px;cursor:pointer}.error{color:#b42318;min-height:20px}</style></head>
+<body><main class="panel"><h1>HUIKE TRAILER</h1><p>员工登录后即可进入内容管理系统。</p>
+<form method="post" action="/oauth/authorize">${hidden}
+<label for="username">员工账号</label><input id="username" name="username" autocomplete="username" required maxlength="64">
+<label for="password">密码</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024">
+<button type="submit">登录并继续</button></form><p class="error" id="error" role="alert"></p></main></body></html>`, {
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" },
+  });
+}
+
+/** Employee password screen and one-time authorization-code issuance for Decap PKCE. */
+export async function handleGatewayAuthorize(request: Request, db?: GatewayDb): Promise<Response> {
+  if (!db) return new Response('Employee gateway is not configured', { status: 503, headers: noStore });
+  const url = new URL(request.url);
+  const clientId = url.searchParams.get('client_id') || '';
+  const redirectUri = url.searchParams.get('redirect_uri') || '';
+  const responseType = url.searchParams.get('response_type') || '';
+  const state = url.searchParams.get('state') || '';
+  const challenge = url.searchParams.get('code_challenge') || '';
+  const challengeMethod = url.searchParams.get('code_challenge_method') || '';
+  const validParams = clientId === CMS_CLIENT_ID && ALLOWED_REDIRECT_URIS.has(redirectUri) &&
+    responseType === 'code' && /^[A-Za-z0-9_-]{16,256}$/.test(state) &&
+    challengeMethod === 'S256' && isValidPkceChallenge(challenge);
+
+  if (request.method === 'GET') {
+    if (!validParams) return new Response('Invalid authorization request', { status: 400, headers: noStore });
+    return authorizationPage({ clientId, redirectUri, state, challenge });
+  }
+  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { ...noStore, Allow: 'GET, POST' } });
+
+  const origin = request.headers.get('Origin') || '';
+  if (origin !== AUTH_ORIGIN || !validParams) return new Response('Origin or authorization request not allowed', { status: 403, headers: noStore });
+  if (!(request.headers.get('Content-Type') || '').toLowerCase().startsWith('application/x-www-form-urlencoded')) {
+    return new Response('Expected form submission', { status: 415, headers: noStore });
+  }
+  let form: URLSearchParams;
+  try { form = new URLSearchParams(await request.text()); }
+  catch { return new Response('Invalid form submission', { status: 400, headers: noStore }); }
+  if (form.get('client_id') !== clientId || form.get('redirect_uri') !== redirectUri ||
+      form.get('state') !== state || form.get('code_challenge') !== challenge ||
+      form.get('code_challenge_method') !== 'S256' || form.get('response_type') !== 'code') {
+    return new Response('Authorization request changed', { status: 400, headers: noStore });
+  }
+
+  const username = (form.get('username') || '').trim();
+  const password = form.get('password') || '';
+  if (!/^[a-zA-Z0-9._-]{3,64}$/.test(username) || password.length < 1 || password.length > 1024) {
+    return new Response('Invalid username or password', { status: 400, headers: noStore });
+  }
+
+  const loginRequest = new Request(`${AUTH_ORIGIN}/employee-auth/login`, {
+    method: 'POST',
+    headers: { Origin: 'https://huiketrailer.com', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password }),
+  });
+  const login = await handleEmployeeAuth(loginRequest, { CMS_DB: db } as never, '/employee-auth/login');
+  if (!login.ok) {
+    const status = login.status === 429 ? 429 : 401;
+    return new Response(status === 429 ? '登录尝试次数过多，请稍后再试。' : '账号或密码错误。', {
+      status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  }
+
+  const user = await db.prepare(
+    'SELECT id FROM cms_users WHERE username = ? COLLATE NOCASE AND is_active = 1 LIMIT 1',
+  ).bind(username).first<{ id: string }>();
+  if (!user) return new Response('Employee account is unavailable', { status: 403, headers: noStore });
+
+  const code = await issueGatewayAuthorizationCode(db, user.id, clientId, redirectUri, challenge);
+  const destination = new URL(redirectUri);
+  destination.searchParams.set('code', code);
+  destination.searchParams.set('state', state);
+  const headers = new Headers({
+    Location: destination.toString(),
+    'Cache-Control': 'no-store',
+    'Referrer-Policy': 'no-referrer',
+  });
+  const cookie = login.headers.get('Set-Cookie');
+  if (cookie) headers.append('Set-Cookie', cookie);
+  return new Response(null, { status: 302, headers });
 }
