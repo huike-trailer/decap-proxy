@@ -162,3 +162,70 @@ describe('employee authentication routes', () => {
     expect(response.status).toBe(415);
   });
 });
+
+
+describe('employee login throttling', () => {
+  const loginRequest = () => new Request('https://auth.huiketrailer.com/employee-auth/login', {
+    method: 'POST',
+    headers: {
+      Origin: 'https://huiketrailer.com',
+      'Content-Type': 'application/json',
+      'CF-Connecting-IP': '203.0.113.10',
+    },
+    body: JSON.stringify({ username: 'unknown-staff', password: 'not-a-real-password' }),
+  });
+
+  it('returns 429 when the username and source IP have reached the attempt limit', async () => {
+    const queries: string[] = [];
+    const db = {
+      prepare(query: string) {
+        queries.push(query);
+        return {
+          bind() {
+            return {
+              async first() {
+                return { attempt_count: 8, blocked_until: Math.floor(Date.now() / 1000) + 900 };
+              },
+              async run() { return {}; },
+            };
+          },
+        };
+      },
+    };
+    const response = await worker.fetch(loginRequest(), { CMS_DB: db as never });
+    expect(response.status).toBe(429);
+    expect(response.headers.get('Retry-After')).toBeTruthy();
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain('INSERT INTO cms_login_attempts');
+    expect(queries[0]).toContain('RETURNING attempt_count, blocked_until');
+  });
+
+  it('uses the same password verification path for an unknown username', async () => {
+    const queries: string[] = [];
+    const db = {
+      prepare(query: string) {
+        queries.push(query);
+        return {
+          bind() {
+            return {
+              async first() {
+                if (query.includes('INSERT INTO cms_login_attempts')) {
+                  return { attempt_count: 1, blocked_until: null };
+                }
+                if (query.includes('FROM cms_users')) return null;
+                return null;
+              },
+              async run() { return {}; },
+            };
+          },
+        };
+      },
+    };
+    const response = await worker.fetch(loginRequest(), { CMS_DB: db as never });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'Invalid username or password' });
+    expect(queries.some((query) => query.includes('INSERT INTO cms_login_attempts'))).toBe(true);
+    expect(queries.some((query) => query.includes('FROM cms_users'))).toBe(true);
+    expect(queries.some((query) => query.includes('UPDATE cms_users SET failed_login_count'))).toBe(false);
+  });
+});
