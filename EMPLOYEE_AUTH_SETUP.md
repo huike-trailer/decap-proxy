@@ -51,3 +51,14 @@ The Git Gateway endpoints in the development branch are:
 - `/git/github/repos/huike-trailer/huiketrailer-website/...` (repository-scoped GitHub REST API)
 
 Do not configure the live Decap CMS to use these endpoints until D1 migrations, Worker secrets/custom domain, and end-to-end browser tests have all been completed.
+
+## Admin employee API (development branch)
+
+All endpoints require an active administrator session cookie and an exact trusted `Origin`:
+- `GET /employee-auth/users` — list usernames, roles, status, creation time, and last login (no password data).
+- `POST /employee-auth/users` — create an editor account with `{ "username": "...", "password": "at least 12 characters" }`.
+- `POST /employee-auth/users/{uuid}/disable` — disable account and revoke its sessions and access tokens.
+- `POST /employee-auth/users/{uuid}/enable` — re-enable account.
+- `POST /employee-auth/users/{uuid}/reset-password` — set a new password and revoke existing sessions/tokens.
+
+Admin mutations are recorded in `cms_audit_log`. The final active administrator cannot be disabled. These are API endpoints only; the visual employee management screen has not yet been built.
