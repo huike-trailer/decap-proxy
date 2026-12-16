@@ -123,7 +123,7 @@ describe('GET /callback', () => {
 describe('employee authentication routes', () => {
   it('fails closed when the D1 employee database is not configured', async () => {
     const response = await worker.fetch(
-      new Request('https://example.com/employee-auth/me'),
+      new Request('https://example.com/employee-auth/me', { headers: { Origin: 'https://huiketrailer.com' } }),
       {},
     );
     expect(response.status).toBe(503);
@@ -227,5 +227,38 @@ describe('employee login throttling', () => {
     expect(queries.some((query) => query.includes('INSERT INTO cms_login_attempts'))).toBe(true);
     expect(queries.some((query) => query.includes('FROM cms_users'))).toBe(true);
     expect(queries.some((query) => query.includes('UPDATE cms_users SET failed_login_count'))).toBe(false);
+  });
+});
+
+
+describe('employee authentication CORS', () => {
+  it('supports credentialed preflight requests from the CMS origin', async () => {
+    const response = await worker.fetch(
+      new Request('https://auth.huiketrailer.com/employee-auth/me', {
+        method: 'OPTIONS',
+        headers: {
+          Origin: 'https://huiketrailer.com',
+          'Access-Control-Request-Method': 'GET',
+          'Access-Control-Request-Headers': 'content-type',
+        },
+      }),
+      {},
+    );
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://huiketrailer.com');
+    expect(response.headers.get('Access-Control-Allow-Credentials')).toBe('true');
+    expect(response.headers.get('Vary')).toBe('Origin');
+  });
+
+  it('does not allow credentialed CORS from an untrusted origin', async () => {
+    const response = await worker.fetch(
+      new Request('https://auth.huiketrailer.com/employee-auth/me', {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://attacker.example' },
+      }),
+      {},
+    );
+    expect(response.status).toBe(403);
+    expect(response.headers.get('Access-Control-Allow-Credentials')).toBeNull();
   });
 });
