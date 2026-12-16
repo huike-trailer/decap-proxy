@@ -223,11 +223,55 @@ const handleGithubApi = async (request: Request, url: URL) => {
   });
 };
 
+const EMPLOYEE_AUTH_ORIGINS = new Set([
+  'https://huiketrailer.com',
+  'https://www.huiketrailer.com',
+]);
+const EMPLOYEE_AUTH_HEADERS = 'Content-Type, X-Requested-With';
+
+const handleEmployeeAuthRequest = async (request: Request, env: Env, pathname: string): Promise<Response> => {
+  const origin = request.headers.get('Origin') || '';
+  if (!EMPLOYEE_AUTH_ORIGINS.has(origin)) {
+    return new Response('Origin not allowed', {
+      status: 403,
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
+
+  const corsHeaders = new Headers({
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': EMPLOYEE_AUTH_HEADERS,
+    'Access-Control-Max-Age': '600',
+    'Vary': 'Origin',
+    'Cache-Control': 'no-store',
+  });
+
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: corsHeaders });
+  }
+
+  if (!['GET', 'POST'].includes(request.method)) {
+    corsHeaders.set('Allow', 'GET, POST, OPTIONS');
+    return new Response('Method not allowed', { status: 405, headers: corsHeaders });
+  }
+
+  const response = await handleEmployeeAuth(request, env, pathname);
+  const headers = new Headers(response.headers);
+  corsHeaders.forEach((value, key) => headers.set(key, value));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+};
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith('/employee-auth/')) {
-      return handleEmployeeAuth(request, env, url.pathname);
+      return handleEmployeeAuthRequest(request, env, url.pathname);
     }
     if (url.pathname === '/auth') {
       return handleAuth(url, env);
