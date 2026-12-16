@@ -119,7 +119,9 @@ async function createInstallationTokenUncached(env: GatewayEnv): Promise<string>
         Accept: 'application/vnd.github+json',
         'X-GitHub-Api-Version': API_VERSION,
         'User-Agent': 'HUIKE-TRAILER-Decap-Gateway',
+        'Content-Type': 'application/json',
       },
+      body: JSON.stringify({ repositories: ['huiketrailer-website'] }),
     },
   );
   if (!response.ok) throw new Error(`GitHub App installation token request failed (${response.status})`);
