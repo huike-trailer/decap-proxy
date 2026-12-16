@@ -1,6 +1,6 @@
 # Employee CMS authentication deployment notes
 
-This repository currently contains the employee password/session foundation only. It is **not yet the production CMS backend** and must not replace the existing GitHub backend until the full Git Gateway API and end-to-end CMS tests are implemented.
+This development branch contains the employee authentication, PKCE authorization, repository-scoped Git Gateway proxy, and admin employee APIs. It is **not yet the production CMS backend**: Cloudflare resources, GitHub App installation, visual admin UI integration, and real browser end-to-end validation remain before switching the live CMS.
 
 ## Required Cloudflare resources
 
@@ -48,7 +48,7 @@ The private key is the PEM private key downloaded from the GitHub App settings. 
 
 The Git Gateway endpoints in the development branch are:
 - `GET /git/settings`
-- `GET|POST /git/github/user` (read-only employee identity is returned for GET)
+- `GET /git/github/user` (read-only employee identity)
 - `/git/github/repos/huike-trailer/huiketrailer-website/...` (repository-scoped GitHub REST API)
 
 Do not configure the live Decap CMS to use these endpoints until D1 migrations, Worker secrets/custom domain, and end-to-end browser tests have all been completed.
