@@ -24,9 +24,9 @@ The bootstrap script prompts for the username and password without echoing the p
 
 - Employee login, session lookup, logout, account+IP and IP-wide throttling, dummy password verification, and credentialed CORS/preflight handlers are implemented on the development branch.
 - PKCE authorization page, one-time code exchange, `/git/settings`, and a repository-scoped GitHub-compatible API proxy backed by server-side GitHub App installation tokens are implemented in code, but not yet production-tested.
-- Admin-only employee API supports listing, creating editor accounts, enabling/disabling, password reset, session/token revocation, and audit logging. The visual admin UI is not yet implemented.
+- Admin-only employee API supports listing, creating editor accounts, enabling/disabling, password reset, session/token revocation, and audit logging. The visual employee management UI is implemented separately in website PR #8; its production integration remains dependent on this Worker and D1 setup.
 - D1 binding, `auth.huiketrailer.com` custom domain, and GitHub App secrets are not configured by this repository; these must be set in the Cloudflare account.
-- The separate website repository PR [#8](https://github.com/huike-trailer/huiketrailer-website/pull/8) adds the visual employee management page at `/admin/employees.html`. It depends on this Worker and D1 setup being deployed.
+- The separate website repository PR [#8](https://github.com/huike-trailer/huiketrailer-website/pull/8) contains the visual employee management page at `/admin/employees.html`, including create, enable/disable, and password reset flows. It depends on this Worker and D1 setup being deployed and browser-tested.
 - Full browser E2E testing of employee login, product edits, image uploads, commits, and publication remains outstanding.
 - `admin/config.yml` intentionally remains on the existing GitHub backend. Do not change it until the above work is complete and verified.
 
