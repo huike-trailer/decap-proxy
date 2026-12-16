@@ -20,10 +20,32 @@ describe('GET /health', () => {
     expect(response.status).toBe(200);
     const health = await response.json() as Record<string, unknown>;
     expect(health.status).toBe('ok');
-    expect(health.version).toBe('2026-12-16-oauth-env-diagnostic');
+    expect(health.version).toBe('2026-12-15-github-api-proxy');
     expect(health).toHaveProperty('github_oauth_id_configured');
     expect(health).toHaveProperty('github_oauth_secret_configured');
     expect(JSON.stringify(health)).not.toContain('secret-value');
+  });
+});
+
+describe('GitHub API proxy', () => {
+  it('rejects requests from origins outside the CMS site', async () => {
+    const response = await worker.fetch(
+      new Request('https://example.com/github-api/user', {
+        headers: { Origin: 'https://attacker.example', Authorization: 'Bearer test-token' },
+      }),
+      {},
+    );
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe('Origin not allowed');
+  });
+
+  it('rejects GitHub API paths outside the configured website repository', async () => {
+    const response = await worker.fetch(
+      new Request('https://example.com/github-api/repos/another-owner/another-repo/contents'),
+      {},
+    );
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe('Origin not allowed');
   });
 });
 
