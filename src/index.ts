@@ -63,12 +63,15 @@ const callbackScriptResponse = (status: string, token = '') => {
   <meta charset="utf-8">
   <title>GitHub authorization</title>
   <script>
-    window.addEventListener('message', function receiveMessage() {
+    const receiveMessage = () => {
+      if (window.opener) {
+        window.opener.postMessage(${JSON.stringify(message)}, '*');
+      }
       window.removeEventListener('message', receiveMessage, false);
-    }, false);
+    };
+    window.addEventListener('message', receiveMessage, false);
     if (window.opener) {
       window.opener.postMessage('authorizing:github', '*');
-      window.opener.postMessage(${JSON.stringify(message)}, '*');
     }
   </script>
 </head>
