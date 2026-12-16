@@ -20,7 +20,7 @@ describe('GET /health', () => {
     expect(response.status).toBe(200);
     const health = await response.json() as Record<string, unknown>;
     expect(health.status).toBe('ok');
-    expect(health.version).toBe('2026-12-15-github-api-proxy');
+    expect(health.version).toBe('2026-12-16-oauth-env-diagnostic');
     expect(health).toHaveProperty('github_oauth_id_configured');
     expect(health).toHaveProperty('github_oauth_secret_configured');
     expect(JSON.stringify(health)).not.toContain('secret-value');
