@@ -195,9 +195,9 @@ describe('employee login throttling', () => {
     const response = await worker.fetch(loginRequest(), { CMS_DB: db as never });
     expect(response.status).toBe(429);
     expect(response.headers.get('Retry-After')).toBeTruthy();
-    expect(queries).toHaveLength(1);
-    expect(queries[0]).toContain('INSERT INTO cms_login_attempts');
-    expect(queries[0]).toContain('RETURNING attempt_count, blocked_until');
+    expect(queries).toHaveLength(2);
+    expect(queries.every((query) => query.includes('INSERT INTO cms_login_attempts'))).toBe(true);
+    expect(queries.every((query) => query.includes('RETURNING attempt_count, blocked_until'))).toBe(true);
   });
 
   it('uses the same password verification path for an unknown username', async () => {
