@@ -118,3 +118,47 @@ describe('GET /callback', () => {
     expect(html).toContain('test-access-token');
   });
 });
+
+
+describe('employee authentication routes', () => {
+  it('fails closed when the D1 employee database is not configured', async () => {
+    const response = await worker.fetch(
+      new Request('https://example.com/employee-auth/me'),
+      {},
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'Employee authentication is not configured' });
+    expect(response.headers.get('Cache-Control')).toBe('no-store');
+  });
+
+  it('rejects employee login from an untrusted origin', async () => {
+    const response = await worker.fetch(
+      new Request('https://example.com/employee-auth/login', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://attacker.example',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ username: 'staff', password: 'not-a-real-password' }),
+      }),
+      { CMS_DB: {} as never },
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'Origin not allowed' });
+  });
+
+  it('rejects non-JSON login requests', async () => {
+    const response = await worker.fetch(
+      new Request('https://example.com/employee-auth/login', {
+        method: 'POST',
+        headers: {
+          Origin: 'https://huiketrailer.com',
+          'Content-Type': 'text/plain',
+        },
+        body: 'username=staff',
+      }),
+      { CMS_DB: {} as never },
+    );
+    expect(response.status).toBe(415);
+  });
+});
