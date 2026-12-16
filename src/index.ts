@@ -1,9 +1,11 @@
 import { OAuthClient } from './oauth';
+import { handleEmployeeAuth } from './employee-auth';
 
 interface Env {
   GITHUB_OAUTH_ID: string;
   GITHUB_OAUTH_SECRET: string;
   GITHUB_REPO_PRIVATE?: string;
+  CMS_DB?: D1Database;
 }
 
 function randomHex(bytes: number): string {
@@ -224,6 +226,9 @@ const handleGithubApi = async (request: Request, url: URL) => {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.startsWith('/employee-auth/')) {
+      return handleEmployeeAuth(request, env, url.pathname);
+    }
     if (url.pathname === '/auth') {
       return handleAuth(url, env);
     }
