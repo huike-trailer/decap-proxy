@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: decap-proxy-production
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   deploy:
