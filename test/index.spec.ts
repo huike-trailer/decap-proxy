@@ -41,7 +41,7 @@ describe('GitHub API proxy', () => {
 
   it('rejects GitHub API paths outside the configured website repository', async () => {
     const response = await worker.fetch(
-      new Request('https://example.com/github-api/repos/another-owner/another-repo/contents'),
+      new Request('https://example.com/github-api/repos/another-owner/another-repo/contents', { headers: { Origin: 'https://huiketrailer.com', Authorization: 'Bearer test-token' } }),
       {},
     );
     expect(response.status).toBe(403);
