@@ -21,13 +21,21 @@ interface CmsUser {
   password_iterations: number;
   role: 'admin' | 'editor';
   is_active: number;
-  failed_login_count: number;
-  locked_until: number | null;
+}
+
+interface LoginThrottle {
+  attempt_count: number;
+  blocked_until: number | null;
 }
 
 const ALLOWED_ORIGINS = new Set(['https://huiketrailer.com', 'https://www.huiketrailer.com']);
-const MAX_FAILED_LOGINS = 8;
-const LOCK_SECONDS = 15 * 60;
+const LOGIN_WINDOW_SECONDS = 15 * 60;
+const MAX_LOGIN_ATTEMPTS = 8;
+const DUMMY_PASSWORD_RECORD = {
+  hash: 'a23eddb84e77904a471b9f980554e5e39bc620bda37d5ee19613969595422a4c',
+  salt: '7f4a9c2d1e6b8035a7c9d2e4f1068b3c',
+  iterations: 310000,
+};
 
 const json = (body: Record<string, unknown>, status = 200, headers?: HeadersInit) => {
   const result = new Headers(headers);
@@ -48,6 +56,47 @@ const readSessionCookie = (request: Request): string => {
 };
 
 const unavailable = () => json({ error: 'Employee authentication is not configured' }, 503);
+
+async function hashThrottleIdentity(username: string, ip: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${username.toLowerCase()}\n${ip}`);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('');
+}
+
+async function consumeLoginAttempt(db: D1Database, identityHash: string, now: number): Promise<LoginThrottle> {
+  const result = await db.prepare(`
+    INSERT INTO cms_login_attempts (identity_hash, window_started_at, attempt_count, blocked_until)
+    VALUES (?, ?, 1, NULL)
+    ON CONFLICT(identity_hash) DO UPDATE SET
+      window_started_at = CASE
+        WHEN cms_login_attempts.window_started_at <= ? THEN excluded.window_started_at
+        ELSE cms_login_attempts.window_started_at
+      END,
+      attempt_count = CASE
+        WHEN cms_login_attempts.window_started_at <= ? THEN 1
+        ELSE cms_login_attempts.attempt_count + 1
+      END,
+      blocked_until = CASE
+        WHEN (CASE
+          WHEN cms_login_attempts.window_started_at <= ? THEN 1
+          ELSE cms_login_attempts.attempt_count + 1
+        END) >= ? THEN ?
+        ELSE NULL
+      END
+    RETURNING attempt_count, blocked_until
+  `).bind(
+    identityHash,
+    now,
+    now - LOGIN_WINDOW_SECONDS,
+    now - LOGIN_WINDOW_SECONDS,
+    now - LOGIN_WINDOW_SECONDS,
+    MAX_LOGIN_ATTEMPTS,
+    now + LOGIN_WINDOW_SECONDS,
+  ).first<LoginThrottle>();
+
+  if (!result) throw new Error('Login throttle could not be evaluated');
+  return result;
+}
 
 export async function handleEmployeeAuth(request: Request, env: EmployeeEnv, pathname: string): Promise<Response> {
   if (!env.CMS_DB) return unavailable();
@@ -72,29 +121,32 @@ export async function handleEmployeeAuth(request: Request, env: EmployeeEnv, pat
       return json({ error: 'Invalid username or password' }, 400);
     }
 
+    const now = Math.floor(Date.now() / 1000);
+    const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const identityHash = await hashThrottleIdentity(username, clientIp);
+    const throttle = await consumeLoginAttempt(env.CMS_DB, identityHash, now);
+    if (throttle.blocked_until && throttle.blocked_until > now) {
+      return json({ error: 'Too many login attempts. Try again later.' }, 429, {
+        'Retry-After': String(throttle.blocked_until - now),
+      });
+    }
+
     const user = await env.CMS_DB.prepare(
-      'SELECT id, username, password_hash, password_salt, password_iterations, role, is_active, failed_login_count, locked_until FROM cms_users WHERE username = ? COLLATE NOCASE LIMIT 1',
+      'SELECT id, username, password_hash, password_salt, password_iterations, role, is_active FROM cms_users WHERE username = ? COLLATE NOCASE LIMIT 1',
     ).bind(username).first<CmsUser>();
 
-    const now = Math.floor(Date.now() / 1000);
-    if (!user || user.is_active !== 1) return json({ error: 'Invalid username or password' }, 401);
-    if (user.locked_until && user.locked_until > now) {
-      return json({ error: 'Too many failed attempts. Try again later.' }, 429, { 'Retry-After': String(user.locked_until - now) });
-    }
-
-    const valid = await verifyPassword(password, {
-      hash: user.password_hash,
-      salt: user.password_salt,
-      iterations: user.password_iterations,
-    });
-    if (!valid) {
-      const failed = (user.failed_login_count || 0) + 1;
-      const lockedUntil = failed >= MAX_FAILED_LOGINS ? now + LOCK_SECONDS : null;
-      await env.CMS_DB.prepare(
-        'UPDATE cms_users SET failed_login_count = ?, locked_until = ?, updated_at = ? WHERE id = ?',
-      ).bind(failed, lockedUntil, now, user.id).run();
+    // Run the same-cost password derivation for unknown and inactive users to reduce username timing leaks.
+    const passwordRecord = user && user.is_active === 1
+      ? { hash: user.password_hash, salt: user.password_salt, iterations: user.password_iterations }
+      : DUMMY_PASSWORD_RECORD;
+    const valid = await verifyPassword(password, passwordRecord);
+    if (!user || user.is_active !== 1 || !valid) {
       return json({ error: 'Invalid username or password' }, 401);
     }
+
+    await env.CMS_DB.prepare(
+      'DELETE FROM cms_login_attempts WHERE identity_hash = ?',
+    ).bind(identityHash).run();
 
     const token = createSessionToken();
     const tokenHash = await hashSessionToken(token);
@@ -103,7 +155,7 @@ export async function handleEmployeeAuth(request: Request, env: EmployeeEnv, pat
       'INSERT INTO cms_sessions (token_hash, user_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?)',
     ).bind(tokenHash, user.id, now, expiresAt, now).run();
     await env.CMS_DB.prepare(
-      'UPDATE cms_users SET failed_login_count = 0, locked_until = NULL, last_login_at = ?, updated_at = ? WHERE id = ?',
+      'UPDATE cms_users SET last_login_at = ?, updated_at = ? WHERE id = ?',
     ).bind(now, now, user.id).run();
 
     return json({ authenticated: true, user: { username: user.username, role: user.role } }, 200, {
