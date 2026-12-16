@@ -304,3 +304,44 @@ describe('employee Git Gateway token endpoint', () => {
     expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://huiketrailer.com');
   });
 });
+
+
+describe('employee Git Gateway routes', () => {
+  const bearer = 'Bearer ' + 'b'.repeat(64);
+  const employeeDb = {
+    prepare(query: string) {
+      return {
+        bind() {
+          return {
+            async first() {
+              if (query.includes('cms_access_tokens')) return { id: 'employee-1', username: 'editor.one', role: 'editor' };
+              return null;
+            },
+          };
+        },
+      };
+    },
+  };
+
+  it('serves Git Gateway settings to an active employee', async () => {
+    const response = await worker.fetch(
+      new Request('https://auth.huiketrailer.com/git/settings', {
+        headers: { Origin: 'https://huiketrailer.com', Authorization: bearer },
+      }),
+      { CMS_DB: employeeDb as never },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ github_enabled: true, roles: ['editor'] });
+  });
+
+  it('routes GitHub API requests through the employee gateway and fails closed without App secrets', async () => {
+    const response = await worker.fetch(
+      new Request('https://auth.huiketrailer.com/git/github/repos/huike-trailer/huiketrailer-website/contents', {
+        headers: { Origin: 'https://huiketrailer.com', Authorization: bearer },
+      }),
+      { CMS_DB: employeeDb as never },
+    );
+    expect(response.status).toBe(503);
+    expect(await response.text()).toContain('GitHub App credentials are not configured');
+  });
+});
