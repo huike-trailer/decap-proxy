@@ -39,12 +39,50 @@ function encodeJson(value: unknown): string {
   return toBase64Url(new TextEncoder().encode(JSON.stringify(value)));
 }
 
-function pemToBytes(pem: string): Uint8Array {
-  const normalized = pem.replace(/\\n/g, '\n');
-  const body = normalized.replace(/-----BEGIN PRIVATE KEY-----/g, '')
-    .replace(/-----END PRIVATE KEY-----/g, '').replace(/\s/g, '');
+function derLength(length: number): Uint8Array {
+  if (length < 128) return new Uint8Array([length]);
+  const bytes: number[] = [];
+  let remaining = length;
+  while (remaining > 0) {
+    bytes.unshift(remaining & 0xff);
+    remaining >>>= 8;
+  }
+  return new Uint8Array([0x80 | bytes.length, ...bytes]);
+}
+
+function der(tag: number, value: Uint8Array): Uint8Array {
+  const length = derLength(value.length);
+  const output = new Uint8Array(1 + length.length + value.length);
+  output[0] = tag;
+  output.set(length, 1);
+  output.set(value, 1 + length.length);
+  return output;
+}
+
+function concatBytes(...values: Uint8Array[]): Uint8Array {
+  const output = new Uint8Array(values.reduce((sum, value) => sum + value.length, 0));
+  let offset = 0;
+  for (const value of values) { output.set(value, offset); offset += value.length; }
+  return output;
+}
+
+function pemToPkcs8Bytes(pem: string): Uint8Array {
+  const normalized = pem.replace(/\\n/g, '\n').trim();
+  const isPkcs1 = normalized.includes('-----BEGIN RSA PRIVATE KEY-----');
+  const label = isPkcs1 ? 'RSA PRIVATE KEY' : 'PRIVATE KEY';
+  const body = normalized.replace(new RegExp(`-----BEGIN ${label}-----`), '')
+    .replace(new RegExp(`-----END ${label}-----`), '').replace(/\s/g, '');
   const binary = atob(body);
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const keyBytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  if (!isPkcs1) return keyBytes;
+
+  // Wrap GitHub's commonly downloaded PKCS#1 RSA key in PKCS#8 PrivateKeyInfo.
+  const version = new Uint8Array([0x02, 0x01, 0x00]);
+  const rsaEncryptionAlgorithm = new Uint8Array([
+    0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+  ]);
+  const privateKey = der(0x04, keyBytes);
+  return der(0x30, concatBytes(version, rsaEncryptionAlgorithm, privateKey));
 }
 
 async function createAppJwt(env: GatewayEnv): Promise<string> {
@@ -57,7 +95,7 @@ async function createAppJwt(env: GatewayEnv): Promise<string> {
   const unsigned = header + '.' + payload;
   const key = await crypto.subtle.importKey(
     'pkcs8',
-    pemToBytes(env.GITHUB_APP_PRIVATE_KEY),
+    pemToPkcs8Bytes(env.GITHUB_APP_PRIVATE_KEY),
     { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
     false,
     ['sign'],
