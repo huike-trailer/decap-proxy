@@ -233,15 +233,16 @@ export default {
     if (url.pathname === '/health') {
       return Response.json({
         status: 'ok',
-        version: '2026-12-16-oauth-env-diagnostic',
+        version: '2026-12-15-github-api-proxy',
         github_oauth_id_configured: Boolean(env.GITHUB_OAUTH_ID),
         github_oauth_secret_configured: Boolean(env.GITHUB_OAUTH_SECRET),
         private_repo_mode: env.GITHUB_REPO_PRIVATE !== undefined && env.GITHUB_REPO_PRIVATE !== '0',
-      }, { headers: { 'Cache-Control': 'no-store', 'X-Worker-Version': '2026-12-16-oauth-env-diagnostic' } });
+        github_api_proxy_enabled: true,
+      }, { headers: { 'Cache-Control': 'no-store', 'X-Worker-Version': '2026-12-15-github-api-proxy' } });
     }
     if (url.pathname === GITHUB_API_PREFIX || url.pathname.startsWith(GITHUB_API_PREFIX + '/')) {
       return handleGithubApi(request, url);
     }
-    return new Response('Hello 👋', { headers: { 'X-Worker-Version': '2026-12-16-oauth-env-diagnostic' } });
+    return new Response('Hello 👋', { headers: { 'X-Worker-Version': '2026-12-15-github-api-proxy' } });
   },
 };
