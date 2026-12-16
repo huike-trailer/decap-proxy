@@ -1,10 +1,10 @@
 # Decap CMS Employee Gateway Implementation Plan
 
-Status: design reference only. This document does not claim that the employee login foundation is a working Decap CMS backend.
+Status: implementation in progress. This document records implemented development-branch components and remaining production gates; it does not claim production readiness.
 
 ## Existing implementation boundary
 
-The current branch contains employee password verification, opaque database-backed sessions, login/current-session/logout handlers, CORS, a D1 schema, and a first-admin bootstrap script. It does not yet implement the Decap Git Gateway protocol. Keep the production `admin/config.yml` on its current GitHub backend until the acceptance criteria below pass.
+The development branch contains employee password verification, opaque database-backed sessions, login/current-session/logout handlers, CORS, D1 schema, first-admin bootstrap script, PKCE authorization-code issuance/exchange, `/git/settings`, and a repository-scoped GitHub-compatible API proxy backed by server-side GitHub App installation tokens. The live CMS configuration remains unchanged. Keep the production `admin/config.yml` on its current GitHub backend until the acceptance criteria below pass.
 
 ## Decap's actual PKCE contract
 
@@ -36,7 +36,7 @@ Minimum route families to support and test against the exact Decap version pinne
 
 The gateway should translate an employee bearer token into a server-side GitHub App installation token (preferred) or another server-held credential. Never return that upstream credential to the browser. Never accept a raw GitHub credential from an employee as a substitute for the employee session.
 
-## Employee management
+## Implemented Git Gateway components (development branch)\n\n- `GET /oauth/authorize`: employee sign-in screen; validates the fixed CMS client, exact admin callback URL, state, and S256 challenge before issuing a short-lived single-use code.\n- `POST /oauth/token`: binds code to client and redirect URI, verifies PKCE, rejects expired/replayed codes and inactive employees, and returns a 15-minute opaque access token.\n- `GET /git/settings`: validates the employee bearer token and returns `github_enabled: true` plus the employee role.\n- `/git/github/...`: validates the employee token on every request, returns a synthetic read-only `/user` identity, and proxies repository API calls only for `huike-trailer/huiketrailer-website`. It obtains GitHub App installation tokens server-side; no upstream token is exposed to the browser.\n- Repository administration, security, workflow, secrets, collaborators, and other sensitive API areas are blocked. Pagination Link headers are rewritten to the gateway path.\n- GitHub App credentials are runtime secrets, not repository variables.\n\n## Employee management
 
 Admin-only endpoints/UI are required to create employees, reset passwords, deactivate accounts, and revoke all sessions. Every mutation must check an active administrator session, validate CSRF/Origin, write an audit event, and prevent the final active administrator from being disabled. Employee accounts should not be able to self-promote.
 
@@ -62,4 +62,4 @@ Admin-only endpoints/UI are required to create employees, reset passwords, deact
 
 ## Current status
 
-This plan is not implementation. The current employee-auth PR remains a draft foundation. Do not merge it as a production CMS backend or switch the live CMS configuration until all acceptance criteria pass.
+This plan is not implementation. The employee-auth PR remains a draft implementation. Do not merge it as a production CMS backend or switch the live CMS configuration until all acceptance criteria pass. Remaining work includes employee management UI/API, stronger IP-wide abuse limits, full browser E2E against the pinned Decap version, real D1 integration, GitHub App installation setup, and upload/edit/publish validation.
