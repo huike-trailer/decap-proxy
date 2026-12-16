@@ -63,7 +63,7 @@ async function hashThrottleIdentity(username: string, ip: string): Promise<strin
   return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, '0')).join('');
 }
 
-async function consumeLoginAttempt(db: D1Database, identityHash: string, now: number): Promise<LoginThrottle> {
+async function consumeLoginAttempt(db: D1Database, identityHash: string, now: number, maxAttempts = MAX_LOGIN_ATTEMPTS): Promise<LoginThrottle> {
   const result = await db.prepare(`
     INSERT INTO cms_login_attempts (identity_hash, window_started_at, attempt_count, blocked_until)
     VALUES (?, ?, 1, NULL)
@@ -90,7 +90,7 @@ async function consumeLoginAttempt(db: D1Database, identityHash: string, now: nu
     now - LOGIN_WINDOW_SECONDS,
     now - LOGIN_WINDOW_SECONDS,
     now - LOGIN_WINDOW_SECONDS,
-    MAX_LOGIN_ATTEMPTS,
+    maxAttempts,
     now + LOGIN_WINDOW_SECONDS,
   ).first<LoginThrottle>();
 
