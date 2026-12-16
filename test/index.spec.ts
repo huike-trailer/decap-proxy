@@ -45,7 +45,7 @@ describe('GitHub API proxy', () => {
       {},
     );
     expect(response.status).toBe(403);
-    expect(await response.text()).toBe('Origin not allowed');
+    expect(await response.text()).toBe('GitHub API path not allowed');
   });
 });
 
