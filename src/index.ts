@@ -131,6 +131,96 @@ const handleCallback = async (request: Request, url: URL, env: Env) => {
   }
 };
 
+// The CMS is served from huiketrailer.com. Proxy its GitHub API traffic through
+// this Worker so mainland browsers do not need to contact api.github.com directly.
+const CMS_ORIGINS = new Set([
+  'https://huiketrailer.com',
+  'https://www.huiketrailer.com',
+]);
+
+const GITHUB_API_PREFIX = '/github-api';
+const GITHUB_API_METHODS = 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS';
+const GITHUB_API_HEADERS = 'Authorization, Accept, Content-Type, X-GitHub-Api-Version, If-None-Match, If-Modified-Since, If-Match, If-Unmodified-Since, X-Requested-With';
+const GITHUB_API_EXPOSE_HEADERS = 'ETag, Link, X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-GitHub-Request-Id';
+
+const corsHeaders = (origin: string) => new Headers({
+  'Access-Control-Allow-Origin': origin,
+  'Access-Control-Allow-Methods': GITHUB_API_METHODS,
+  'Access-Control-Allow-Headers': GITHUB_API_HEADERS,
+  'Access-Control-Expose-Headers': GITHUB_API_EXPOSE_HEADERS,
+  'Access-Control-Max-Age': '600',
+  'Vary': 'Origin',
+});
+
+const handleGithubApi = async (request: Request, url: URL) => {
+  const origin = request.headers.get('Origin') || '';
+  if (!CMS_ORIGINS.has(origin)) {
+    return new Response('Origin not allowed', { status: 403 });
+  }
+
+  const cors = corsHeaders(origin);
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: cors });
+  }
+
+  if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method)) {
+    return new Response('Method not allowed', { status: 405, headers: cors });
+  }
+
+  const apiPath = url.pathname.slice(GITHUB_API_PREFIX.length) || '/';
+  const allowedPath =
+    apiPath === '/user' ||
+    apiPath === '/rate_limit' ||
+    /^\/repos\/huike-trailer\/huiketrailer-website(?:\/|$)/.test(apiPath);
+
+  if (!allowedPath || apiPath.split('/').includes('..')) {
+    return new Response('GitHub API path not allowed', { status: 403, headers: cors });
+  }
+
+  const authorization = request.headers.get('Authorization');
+  if (!authorization) {
+    return new Response('GitHub authorization token required', { status: 401, headers: cors });
+  }
+
+  const headers = new Headers();
+  for (const name of [
+    'Authorization',
+    'Accept',
+    'Content-Type',
+    'X-GitHub-Api-Version',
+    'If-None-Match',
+    'If-Modified-Since',
+    'If-Match',
+    'If-Unmodified-Since',
+    'X-Requested-With',
+  ]) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  headers.set('User-Agent', 'HUIKE-TRAILER-Decap-CMS');
+
+  const init: RequestInit = {
+    method: request.method,
+    headers,
+    redirect: 'follow',
+  };
+  if (!['GET', 'HEAD'].includes(request.method)) {
+    init.body = await request.arrayBuffer();
+  }
+
+  const upstreamUrl = `https://api.github.com${apiPath}${url.search}`;
+  const upstream = await fetch(upstreamUrl, init);
+  const responseHeaders = new Headers(upstream.headers);
+  cors.forEach((value, key) => responseHeaders.set(key, value));
+  responseHeaders.set('Cache-Control', 'no-store');
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: responseHeaders,
+  });
+};
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -148,6 +238,9 @@ export default {
         github_oauth_secret_configured: Boolean(env.GITHUB_OAUTH_SECRET),
         private_repo_mode: env.GITHUB_REPO_PRIVATE !== undefined && env.GITHUB_REPO_PRIVATE !== '0',
       }, { headers: { 'Cache-Control': 'no-store', 'X-Worker-Version': '2026-12-16-oauth-env-diagnostic' } });
+    }
+    if (url.pathname === GITHUB_API_PREFIX || url.pathname.startsWith(GITHUB_API_PREFIX + '/')) {
+      return handleGithubApi(request, url);
     }
     return new Response('Hello 👋', { headers: { 'X-Worker-Version': '2026-12-16-oauth-env-diagnostic' } });
   },
