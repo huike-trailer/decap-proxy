@@ -22,10 +22,11 @@ The bootstrap script prompts for the username and password without echoing the p
 
 ## Current status / limitations
 
-- Employee login, session lookup, logout, per-username+IP login throttling, dummy password verification, and credentialed CORS/preflight handlers are implemented on the development branch.
-- D1 binding and the `auth.huiketrailer.com` custom domain are not configured by this repository.
-- There is not yet a secure in-CMS employee invitation/disable UI.
-- The complete Git Gateway content API (read, list, commit, media upload, and publication operations) is not yet implemented.
+- Employee login, session lookup, logout, account+IP and IP-wide throttling, dummy password verification, and credentialed CORS/preflight handlers are implemented on the development branch.
+- PKCE authorization page, one-time code exchange, `/git/settings`, and a repository-scoped GitHub-compatible API proxy backed by server-side GitHub App installation tokens are implemented in code, but not yet production-tested.
+- Admin-only employee API supports listing, creating editor accounts, enabling/disabling, password reset, session/token revocation, and audit logging. The visual admin UI is not yet implemented.
+- D1 binding, `auth.huiketrailer.com` custom domain, and GitHub App secrets are not configured by this repository.
+- Full browser E2E testing of product edits, image uploads, commits, and publication remains outstanding.
 - `admin/config.yml` intentionally remains on the existing GitHub backend. Do not change it until the above work is complete and verified.
 
 
