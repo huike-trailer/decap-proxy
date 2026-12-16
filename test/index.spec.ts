@@ -262,3 +262,45 @@ describe('employee authentication CORS', () => {
     expect(response.headers.get('Access-Control-Allow-Credentials')).toBeNull();
   });
 });
+
+
+describe('employee Git Gateway token endpoint', () => {
+  it('supports a restricted preflight request from the CMS origin', async () => {
+    const response = await worker.fetch(
+      new Request('https://auth.huiketrailer.com/oauth/token', {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://huiketrailer.com' },
+      }),
+      {},
+    );
+    expect(response.status).toBe(204);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://huiketrailer.com');
+    expect(response.headers.get('Access-Control-Allow-Methods')).toBe('POST, OPTIONS');
+  });
+
+  it('rejects token exchange requests from untrusted origins', async () => {
+    const response = await worker.fetch(
+      new Request('https://auth.huiketrailer.com/oauth/token', {
+        method: 'POST',
+        headers: { Origin: 'https://attacker.example', 'Content-Type': 'application/json' },
+        body: '{}',
+      }),
+      {},
+    );
+    expect(response.status).toBe(403);
+    expect(await response.text()).toBe('Origin not allowed');
+  });
+
+  it('fails closed until the employee D1 database is configured', async () => {
+    const response = await worker.fetch(
+      new Request('https://auth.huiketrailer.com/oauth/token', {
+        method: 'POST',
+        headers: { Origin: 'https://huiketrailer.com', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ grant_type: 'authorization_code' }),
+      }),
+      {},
+    );
+    expect(response.status).toBe(503);
+    expect(response.headers.get('Access-Control-Allow-Origin')).toBe('https://huiketrailer.com');
+  });
+});
