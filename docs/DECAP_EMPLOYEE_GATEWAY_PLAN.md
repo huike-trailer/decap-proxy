@@ -1,0 +1,65 @@
+# Decap CMS Employee Gateway Implementation Plan
+
+Status: design reference only. This document does not claim that the employee login foundation is a working Decap CMS backend.
+
+## Existing implementation boundary
+
+The current branch contains employee password verification, opaque database-backed sessions, login/current-session/logout handlers, CORS, a D1 schema, and a first-admin bootstrap script. It does not yet implement the Decap Git Gateway protocol. Keep the production `admin/config.yml` on its current GitHub backend until the acceptance criteria below pass.
+
+## Decap's actual PKCE contract
+
+The Decap Git Gateway backend selects its PKCE login page when `backend.auth_type: pkce` is configured. The page:
+
+1. Redirects the browser to `{base_url}/{auth_endpoint}` with `client_id`, `redirect_uri`, `response_type=code`, `scope`, `state`, `code_challenge_method=S256`, and `code_challenge`.
+2. Expects the authorization endpoint to return the browser to the exact `redirect_uri` with `code` and the unchanged `state`.
+3. POSTs `client_id`, `code`, `grant_type=authorization_code`, `redirect_uri`, and `code_verifier` to `{base_url}/{auth_token_endpoint}`.
+4. Expects JSON containing at least `access_token`; optional `token_type`, `expires_in`, and identity claims are used by the CMS.
+
+Therefore, a cookie-only `/employee-auth/login` endpoint is not sufficient. A separate employee sign-in screen/session handoff and one-time authorization-code store are required. The code must be bound to the client, exact redirect URI, PKCE S256 challenge, short expiry, and single use.
+
+## Decap Git Gateway contract to implement
+
+With `gateway_url: https://auth.huiketrailer.com/git`, Decap first calls:
+
+- `GET /git/settings` with `Authorization: Bearer <employee access token>`.
+- The response must be JSON and declare `github_enabled: true` (and optionally `roles`).
+
+It then creates a GitHub backend API client rooted at `/git/github`. That client expects a GitHub-compatible REST surface, including the repository and Git data operations needed by Decap's GitHub backend. The gateway must authenticate every request, enforce the employee's active status and role, and restrict all repository paths to `huike-trailer/huiketrailer-website`. It must not trust a repository, owner, or upstream URL supplied by the browser.
+
+Minimum route families to support and test against the exact Decap version pinned by the site:
+
+- Repository metadata and branch/ref reads.
+- Contents API reads and writes (including base64 uploads).
+- Git blobs, trees, commits, refs, and compare operations.
+- Pull request/workflow operations only if enabled by the site's editorial workflow configuration.
+- Rate-limit / error response compatibility and pagination headers.
+
+The gateway should translate an employee bearer token into a server-side GitHub App installation token (preferred) or another server-held credential. Never return that upstream credential to the browser. Never accept a raw GitHub credential from an employee as a substitute for the employee session.
+
+## Employee management
+
+Admin-only endpoints/UI are required to create employees, reset passwords, deactivate accounts, and revoke all sessions. Every mutation must check an active administrator session, validate CSRF/Origin, write an audit event, and prevent the final active administrator from being disabled. Employee accounts should not be able to self-promote.
+
+## Security requirements
+
+- Access tokens must be high entropy, short lived, audience/client bound, and stored hashed server-side where practical.
+- Authorization codes are single-use and expire quickly; PKCE S256 verification is mandatory.
+- Validate exact allowed redirect URIs; do not allow open redirects.
+- Validate Origin and use credentialed CORS only for the exact production site origins.
+- Protect state-changing routes from CSRF; do not rely on CORS as the only CSRF defense.
+- Apply both per-account and per-IP throttles, including an IP-wide ceiling.
+- Restrict upstream GitHub calls to the one configured repository and an explicit method/path allowlist; defend against path traversal and URL injection.
+- Do not log passwords, authorization codes, access tokens, cookies, or upstream credentials.
+- Keep secrets in Worker secrets, never in repository files or browser JavaScript.
+
+## Acceptance criteria before production switch
+
+1. Unit tests cover PKCE challenge mismatch, expired/replayed authorization code, redirect URI mismatch, disabled employee, revoked session, role denial, CSRF/Origin rejection, and IP/account rate limits.
+2. Integration tests use a real D1 test database and a non-production GitHub repository.
+3. Browser E2E test: employee signs in, CMS restores session after reload, lists products, edits a product, uploads an image, saves a commit, and publishes successfully.
+4. Admin E2E test: administrator creates an employee, employee logs in, administrator disables the employee, and the employee immediately loses access.
+5. Production D1 binding, Worker custom domain, secrets, migrations, and rollback procedure are verified before changing `admin/config.yml`.
+
+## Current status
+
+This plan is not implementation. The current employee-auth PR remains a draft foundation. Do not merge it as a production CMS backend or switch the live CMS configuration until all acceptance criteria pass.
