@@ -104,7 +104,10 @@ async function createAppJwt(env: GatewayEnv): Promise<string> {
   return unsigned + '.' + toBase64Url(new Uint8Array(signature));
 }
 
-async function createInstallationToken(env: GatewayEnv): Promise<string> {
+let cachedInstallationToken: { token: string; expiresAt: number } | null = null;
+let installationTokenRequest: Promise<string> | null = null;
+
+async function createInstallationTokenUncached(env: GatewayEnv): Promise<string> {
   if (!env.GITHUB_APP_INSTALLATION_ID) throw new Error('GitHub App installation ID is not configured');
   const jwt = await createAppJwt(env);
   const response = await fetch(
@@ -119,13 +122,28 @@ async function createInstallationToken(env: GatewayEnv): Promise<string> {
       },
     },
   );
-  if (!response.ok) {
-    // Never include upstream response bodies or credentials in logs/errors.
-    throw new Error(`GitHub App installation token request failed (${response.status})`);
-  }
-  const result = await response.json() as { token?: unknown };
+  if (!response.ok) throw new Error(`GitHub App installation token request failed (${response.status})`);
+  const result = await response.json() as { token?: unknown; expires_at?: unknown };
   if (typeof result.token !== 'string' || !result.token) throw new Error('GitHub App returned no installation token');
+  const parsedExpiry = typeof result.expires_at === 'string' ? Date.parse(result.expires_at) : NaN;
+  cachedInstallationToken = {
+    token: result.token,
+    // Keep a safety margin; default to 50 minutes if the API omits expires_at.
+    expiresAt: Number.isFinite(parsedExpiry) ? parsedExpiry - 60_000 : Date.now() + 50 * 60_000,
+  };
   return result.token;
+}
+
+async function createInstallationToken(env: GatewayEnv): Promise<string> {
+  if (cachedInstallationToken && cachedInstallationToken.expiresAt > Date.now()) {
+    return cachedInstallationToken.token;
+  }
+  if (!installationTokenRequest) {
+    installationTokenRequest = createInstallationTokenUncached(env).finally(() => {
+      installationTokenRequest = null;
+    });
+  }
+  return installationTokenRequest;
 }
 
 function corsHeaders(origin: string): Headers {
