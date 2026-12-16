@@ -1,12 +1,16 @@
 import { OAuthClient } from './oauth';
 import { handleEmployeeAuth } from './employee-auth';
-import { handleGatewayAuthorize, handleGatewayToken } from './gateway-auth';
+import { handleGatewayAuthorize, handleGatewaySettings, handleGatewayToken } from './gateway-auth';
+import { handleGatewayGitHubApi } from './gateway-api';
 
 interface Env {
   GITHUB_OAUTH_ID: string;
   GITHUB_OAUTH_SECRET: string;
   GITHUB_REPO_PRIVATE?: string;
   CMS_DB?: D1Database;
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_INSTALLATION_ID?: string;
+  GITHUB_APP_PRIVATE_KEY?: string;
 }
 
 function randomHex(bytes: number): string {
@@ -271,6 +275,12 @@ const handleEmployeeAuthRequest = async (request: Request, env: Env, pathname: s
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === '/git/settings') {
+      return handleGatewaySettings(request, env.CMS_DB);
+    }
+    if (url.pathname === '/git/github' || url.pathname.startsWith('/git/github/')) {
+      return handleGatewayGitHubApi(request, url, env);
+    }
     if (url.pathname === '/oauth/authorize') {
       return handleGatewayAuthorize(request, env.CMS_DB);
     }
