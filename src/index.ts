@@ -1,5 +1,6 @@
 import { OAuthClient } from './oauth';
 import { handleEmployeeAuth } from './employee-auth';
+import { handleEmployeeAdmin } from './employee-admin';
 import { handleGatewayAuthorize, handleGatewaySettings, handleGatewayToken } from './gateway-auth';
 import { handleGatewayGitHubApi } from './gateway-api';
 
@@ -234,6 +235,31 @@ const EMPLOYEE_AUTH_ORIGINS = new Set([
 ]);
 const EMPLOYEE_AUTH_HEADERS = 'Content-Type, X-Requested-With';
 
+const handleEmployeeAdminRequest = async (request: Request, env: Env, pathname: string): Promise<Response> => {
+  const origin = request.headers.get('Origin') || '';
+  if (!EMPLOYEE_AUTH_ORIGINS.has(origin)) {
+    return new Response('Origin not allowed', { status: 403, headers: { 'Cache-Control': 'no-store' } });
+  }
+  const headers = new Headers({
+    'Access-Control-Allow-Origin': origin,
+    'Access-Control-Allow-Credentials': 'true',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': EMPLOYEE_AUTH_HEADERS,
+    'Access-Control-Max-Age': '600',
+    'Vary': 'Origin',
+    'Cache-Control': 'no-store',
+  });
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  const response = await handleEmployeeAdmin(request, env, pathname);
+  const responseHeaders = new Headers(response.headers);
+  headers.forEach((value, key) => responseHeaders.set(key, value));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: responseHeaders,
+  });
+};
+
 const handleEmployeeAuthRequest = async (request: Request, env: Env, pathname: string): Promise<Response> => {
   const origin = request.headers.get('Origin') || '';
   if (!EMPLOYEE_AUTH_ORIGINS.has(origin)) {
@@ -300,6 +326,9 @@ export default {
       const responseHeaders = new Headers(response.headers);
       headers.forEach((value, key) => responseHeaders.set(key, value));
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers: responseHeaders });
+    }
+    if (url.pathname === '/employee-auth/users' || url.pathname.startsWith('/employee-auth/users/')) {
+      return handleEmployeeAdminRequest(request, env, url.pathname);
     }
     if (url.pathname.startsWith('/employee-auth/')) {
       return handleEmployeeAuthRequest(request, env, url.pathname);
