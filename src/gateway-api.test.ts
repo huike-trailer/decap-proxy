@@ -41,6 +41,22 @@ describe('repository-scoped GitHub API gateway', () => {
     expect(response.status).toBe(403);
   });
 
+  it('rejects percent-encoded paths into blocked administrative areas', async () => {
+    const path = '/repos/huike-trailer/huiketrailer-website/%61ctions/workflows';
+    const response = await handleGatewayGitHubApi(request(path), new URL('https://auth.huiketrailer.com/git/github' + path), {
+      CMS_DB: activeEmployeeDb() as never,
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it('rejects malformed percent-encoding in repository paths', async () => {
+    const path = '/repos/huike-trailer/huiketrailer-website/%E0%A4%A';
+    const response = await handleGatewayGitHubApi(request(path), new URL('https://auth.huiketrailer.com/git/github' + path), {
+      CMS_DB: activeEmployeeDb() as never,
+    });
+    expect(response.status).toBe(403);
+  });
+
   it('rejects paths outside the configured website repository', async () => {
     const response = await handleGatewayGitHubApi(request('/repos/another-owner/another-repo/contents'), new URL('https://auth.huiketrailer.com/git/github/repos/another-owner/another-repo/contents'), {
       CMS_DB: activeEmployeeDb() as never,
