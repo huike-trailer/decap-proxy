@@ -141,8 +141,14 @@ export default {
       return handleCallback(request, url, env);
     }
     if (url.pathname === '/health') {
-      return new Response('ok', { headers: { 'Cache-Control': 'no-store' } });
+      return Response.json({
+        status: 'ok',
+        version: '2026-12-16-oauth-env-diagnostic',
+        github_oauth_id_configured: Boolean(env.GITHUB_OAUTH_ID),
+        github_oauth_secret_configured: Boolean(env.GITHUB_OAUTH_SECRET),
+        private_repo_mode: env.GITHUB_REPO_PRIVATE !== undefined && env.GITHUB_REPO_PRIVATE !== '0',
+      }, { headers: { 'Cache-Control': 'no-store', 'X-Worker-Version': '2026-12-16-oauth-env-diagnostic' } });
     }
-    return new Response('Hello 👋');
+    return new Response('Hello 👋', { headers: { 'X-Worker-Version': '2026-12-16-oauth-env-diagnostic' } });
   },
 };
