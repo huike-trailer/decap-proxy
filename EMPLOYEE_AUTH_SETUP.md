@@ -7,7 +7,7 @@ This repository currently contains the employee password/session foundation only
 1. Create a D1 database in the same Cloudflare account as the `decap-proxy` Worker.
 2. Add its real database ID to `wrangler.toml` under a `[[d1_databases]]` binding named `CMS_DB`. Never commit a placeholder ID.
 3. Attach the Worker to the same-site custom domain `auth.huiketrailer.com`. The browser CMS at `huiketrailer.com` must call this host with `credentials: 'include'`.
-4. Keep `GITHUB_OAUTH_SECRET` as a Worker secret. Do not put credentials in this repository.
+4. Keep `GITHUB_OAUTH_SECRET` as a Worker secret for the legacy backend during transition. For the employee Git Gateway, create a GitHub App installed only on `huiketrailer-website` with repository **Contents: read/write** and **Metadata: read-only** permissions. Store `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`, and `GITHUB_APP_PRIVATE_KEY` as Worker secrets. Never commit the private key or installation token. The App must be restricted to the single website repository.
 
 ## Apply schema and create the first administrator
 
@@ -27,3 +27,27 @@ The bootstrap script prompts for the username and password without echoing the p
 - There is not yet a secure in-CMS employee invitation/disable UI.
 - The complete Git Gateway content API (read, list, commit, media upload, and publication operations) is not yet implemented.
 - `admin/config.yml` intentionally remains on the existing GitHub backend. Do not change it until the above work is complete and verified.
+
+
+## GitHub App gateway credentials (development branch)
+
+Create a GitHub App and install it only on the `huiketrailer-website` repository. Grant only:
+- Repository metadata: read-only (required by GitHub).
+- Repository contents: read and write.
+
+Set these Worker secrets from a trusted terminal (never paste their values into chat or commit them):
+
+```sh
+npx wrangler secret put GITHUB_APP_ID
+npx wrangler secret put GITHUB_APP_INSTALLATION_ID
+npx wrangler secret put GITHUB_APP_PRIVATE_KEY
+```
+
+The private key is the PEM private key downloaded from the GitHub App settings. The Worker signs a short-lived App JWT, exchanges it for an installation token, and uses that token only for the configured repository API request. Installation tokens are not returned to the CMS browser.
+
+The Git Gateway endpoints in the development branch are:
+- `GET /git/settings`
+- `GET|POST /git/github/user` (read-only employee identity is returned for GET)
+- `/git/github/repos/huike-trailer/huiketrailer-website/...` (repository-scoped GitHub REST API)
+
+Do not configure the live Decap CMS to use these endpoints until D1 migrations, Worker secrets/custom domain, and end-to-end browser tests have all been completed.
