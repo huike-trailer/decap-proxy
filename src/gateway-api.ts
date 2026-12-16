@@ -163,8 +163,19 @@ function corsHeaders(origin: string): Headers {
 function isAllowedRepositoryPath(path: string): boolean {
   if (path !== REPOSITORY_PREFIX && !path.startsWith(REPOSITORY_PREFIX + '/')) return false;
   if (path.includes('..') || path.includes('\\') || /%2f|%5c/i.test(path)) return false;
-  const parts = path.slice(REPOSITORY_PREFIX.length).split('/').filter(Boolean);
-  if (parts.some((part) => DENIED_REPOSITORY_AREAS.has(part.toLowerCase()))) return false;
+  const encodedParts = path.slice(REPOSITORY_PREFIX.length).split('/').filter(Boolean);
+  let parts: string[];
+  try {
+    // Check the decoded path too: GitHub interprets percent-encoded path segments,
+    // so checking only the raw URL pathname would allow encoded admin-area names.
+    parts = encodedParts.map((part) => decodeURIComponent(part));
+  } catch {
+    return false;
+  }
+  if (parts.some((part) =>
+    part === '.' || part === '..' || part.includes('/') || part.includes('\\\\') ||
+    DENIED_REPOSITORY_AREAS.has(part.toLowerCase())
+  )) return false;
   return true;
 }
 
