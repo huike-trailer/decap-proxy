@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createPkceChallenge } from './pkce';
-import { authenticateGatewayRequest, handleGatewaySettings, handleGatewayToken, issueGatewayAuthorizationCode } from './gateway-auth';
+import { authenticateGatewayRequest, handleGatewayAuthorize, handleGatewaySettings, handleGatewayToken } from './gateway-auth';
 
 function fakeDb(rows: Record<string, unknown>[]) {
   const calls: { query: string; values: unknown[] }[] = [];
@@ -112,5 +112,57 @@ describe('employee Git Gateway token exchange', () => {
     }), db as never);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ github_enabled: true, roles: ['editor'] });
+  });
+});
+
+describe('employee PKCE authorization page', () => {
+  const verifier = 'dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk';
+
+  it('renders the employee login form only for the exact CMS redirect URI', async () => {
+    const challenge = await createPkceChallenge(verifier);
+    const url = new URL('https://auth.huiketrailer.com/oauth/authorize');
+    url.searchParams.set('client_id', 'huiketrailer-decap-cms');
+    url.searchParams.set('redirect_uri', 'https://huiketrailer.com/admin/');
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('state', 'state-value-123456');
+    url.searchParams.set('code_challenge', challenge);
+    url.searchParams.set('code_challenge_method', 'S256');
+    const response = await handleGatewayAuthorize(new Request(url), fakeDb([]) as never);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('HUIKE TRAILER');
+    expect(html).toContain('action="/oauth/authorize?');
+    expect(html).toContain('name="code_challenge_method" value="S256"');
+  });
+
+  it('rejects arbitrary redirect destinations', async () => {
+    const challenge = await createPkceChallenge(verifier);
+    const url = new URL('https://auth.huiketrailer.com/oauth/authorize');
+    url.searchParams.set('client_id', 'huiketrailer-decap-cms');
+    url.searchParams.set('redirect_uri', 'https://attacker.example/steal');
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('state', 'state-value-123456');
+    url.searchParams.set('code_challenge', challenge);
+    url.searchParams.set('code_challenge_method', 'S256');
+    const response = await handleGatewayAuthorize(new Request(url), fakeDb([]) as never);
+    expect(response.status).toBe(400);
+    expect(await response.text()).toBe('Invalid authorization request');
+  });
+
+  it('rejects authorization form posts from other origins', async () => {
+    const challenge = await createPkceChallenge(verifier);
+    const url = new URL('https://auth.huiketrailer.com/oauth/authorize');
+    url.searchParams.set('client_id', 'huiketrailer-decap-cms');
+    url.searchParams.set('redirect_uri', 'https://huiketrailer.com/admin/');
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('state', 'state-value-123456');
+    url.searchParams.set('code_challenge', challenge);
+    url.searchParams.set('code_challenge_method', 'S256');
+    const response = await handleGatewayAuthorize(new Request(url, {
+      method: 'POST',
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: '',
+    }), fakeDb([]) as never);
+    expect(response.status).toBe(403);
   });
 });
